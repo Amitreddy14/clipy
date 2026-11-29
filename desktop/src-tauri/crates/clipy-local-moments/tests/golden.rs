@@ -8,7 +8,10 @@ mod common;
 use std::fs;
 use std::path::PathBuf;
 
-use clipy_local_moments::{plan_rules, plan_with_provider, Input, Planner, ProviderConfig};
+use clipy_local_moments::{
+    plan_rules, plan_with_provider, CaptureGeometry, Input, InteractionEvent, MomentSource, Planner,
+    ProviderConfig,
+};
 use serde_json::Value;
 
 fn golden_files() -> Vec<(String, Value)> {
@@ -82,6 +85,49 @@ fn rules_match_the_typescript_planner() {
         let got = serde_json::to_value(&plan.moments).unwrap();
         assert_same(&name, "rules.moments", &got, &golden["rules"]["moments"]);
     }
+}
+
+#[test]
+fn off_capture_clicks_do_not_use_the_standalone_click_budget() {
+    let mut input = Input {
+        duration_ms: 21_000,
+        capture: Some(CaptureGeometry {
+            x: 0.0,
+            y: 0.0,
+            width: 200.0,
+            height: 200.0,
+            ..CaptureGeometry::default()
+        }),
+        ..Input::default()
+    };
+    for i in 1..=8 {
+        input.interactions.push(InteractionEvent {
+            kind: "down".into(),
+            time_ms: i as f64 * 2_000.0,
+            x: Some(800.0),
+            y: Some(40.0),
+            button: Some(1.0),
+            ..InteractionEvent::default()
+        });
+    }
+    input.interactions.push(InteractionEvent {
+        kind: "down".into(),
+        time_ms: 18_000.0,
+        x: Some(40.0),
+        y: Some(40.0),
+        button: Some(1.0),
+        ..InteractionEvent::default()
+    });
+
+    let plan = plan_rules(&input);
+    let clicks: Vec<_> = plan
+        .moments
+        .iter()
+        .filter(|moment| moment.source == MomentSource::Click)
+        .collect();
+    assert_eq!(clicks.len(), 1);
+    assert_eq!(clicks[0].timestamp_ms, 18_000);
+    assert_eq!((clicks[0].x, clicks[0].y), (Some(0.2), Some(0.2)));
 }
 
 #[tokio::test(flavor = "multi_thread")]

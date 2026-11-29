@@ -89,6 +89,25 @@ describe("planMoments, rules only (no provider)", () => {
     // No model ran, so nothing is a spoken cue.
     expect(moments.some((m) => m.source === "spoken")).toBe(false);
   });
+
+  it("keeps an in-capture click eligible after off-capture clicks", async () => {
+    const click = (time_ms: number, x: number) => ({ kind: "down", time_ms, x, y: 40, button: 1 });
+    const interactions = [
+      ...Array.from({ length: 8 }, (_, i) => click((i + 1) * 2_000, 800)),
+      click(18_000, 40),
+    ];
+    const { plan } = await planMoments({
+      schemaVersion: 2,
+      durationMs: 21_000,
+      transcript: [],
+      interactions,
+      clickElements: [],
+      interactionSelection: "bounded sample; full stream retained locally",
+      capture: { x: 0, y: 0, width: 200, height: 200 },
+    });
+
+    expect(v2(plan).filter((moment) => moment.source === "click").map((moment) => moment.timestamp_ms)).toEqual([18_000]);
+  });
 });
 
 describe("planMoments with an OpenAI-compatible provider", () => {
