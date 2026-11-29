@@ -96,12 +96,12 @@ function thinEdges<T>(events: readonly T[], edges: number[], budget: number): nu
   const ordered = [...edges].sort((a, b) => time(a) - time(b) || a - b);
   const kept: number[] = [];
   const units: number[][] = [];
-  // Presses waiting for their release, oldest first, per key code or button:
-  // the index of the press's unit, or CHORD for a chord press, which is kept
-  // and whose release is kept with it.
+  // The outstanding press unit per key or button, or CHORD for a press that is
+  // mandatory and whose release must also be kept. Key repeat has one release,
+  // so each physical key can have only one pending entry.
   const CHORD = -1;
-  const openKeys = new Map<unknown, number[]>();
-  const openButtons = new Map<unknown, number[]>();
+  const openKeys = new Map<unknown, number>();
+  const openButtons = new Map<unknown, number>();
   let held = 0;
   for (const i of ordered) {
     const e = at(i);
@@ -113,38 +113,49 @@ function thinEdges<T>(events: readonly T[], edges: number[], budget: number): nu
       held = e.kind === "key_down" ? held + 1 : 0;
     } else if (e.kind === "key_down" && held > 0 && typeof code === "number" && !isModifierKeycode(code)) {
       kept.push(i);
-      if (!openKeys.has(code)) openKeys.set(code, []);
-      // Key repeat emits more key_down events while the original press is
-      // still held, but there is only one matching key_up. Keep one sentinel
-      // per outstanding press so a later key_up cannot consume a stale chord
-      // sentinel and become detached from its own down event.
-      const pending = openKeys.get(code)!;
-      if (pending.length === 0) pending.push(CHORD);
+      const pending = openKeys.get(code);
+      if (pending === undefined) {
+        openKeys.set(code, CHORD);
+      } else if (pending !== CHORD) {
+        // This key was already down before Control became held. Promote that
+        // outstanding press (including any repeat downs) with the chord so its
+        // one eventual release cannot be dropped separately.
+        kept.push(...units[pending]);
+        units[pending] = [];
+        openKeys.set(code, CHORD);
+      }
     } else if (e.kind === "key_down" || e.kind === "down") {
       const open = e.kind === "key_down" ? openKeys : openButtons;
       const id = e.kind === "key_down" ? code : e.button;
-      const unit = [i];
-      units.push(unit);
-      if (!open.has(id)) open.set(id, []);
-      open.get(id)!.push(units.length - 1);
+      const pending = open.get(id);
+      if (pending !== undefined) {
+        // Repeated downs share one eventual release. Keep them together, or
+        // with the already-kept chord.
+        if (pending === CHORD) kept.push(i);
+        else units[pending].push(i);
+      } else {
+        units.push([i]);
+        open.set(id, units.length - 1);
+      }
     } else {
       const open = e.kind === "key_up" ? openKeys : openButtons;
       const id = e.kind === "key_up" ? code : e.button;
       const pending = open.get(id);
-      const unitIndex = pending?.shift();
-      if (unitIndex === CHORD) kept.push(i);
-      else if (unitIndex !== undefined) units[unitIndex].push(i);
+      open.delete(id);
+      if (pending === CHORD) kept.push(i);
+      else if (pending !== undefined) units[pending].push(i);
       else units.push([i]);
     }
   }
   if (kept.length >= budget) return evenly(kept, budget);
   const room = budget - kept.length;
+  const optionalUnits = units.filter((unit) => unit.length > 0);
   const size = (list: number[][]) => list.reduce((n, u) => n + u.length, 0);
-  let count = Math.min(units.length, room);
-  let chosen = evenly(units.map((_u, k) => k), count).map((k) => units[k]);
+  let count = Math.min(optionalUnits.length, room);
+  let chosen = evenly(optionalUnits.map((_u, k) => k), count).map((k) => optionalUnits[k]);
   while (size(chosen) > room && count > 0) {
     count = Math.max(0, count - Math.ceil((size(chosen) - room) / 2));
-    chosen = evenly(units.map((_u, k) => k), count).map((k) => units[k]);
+    chosen = evenly(optionalUnits.map((_u, k) => k), count).map((k) => optionalUnits[k]);
   }
   return [...kept, ...chosen.flat()];
 }
