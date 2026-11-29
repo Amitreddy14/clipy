@@ -396,6 +396,23 @@ describe("Control chords when the edges are thinned", () => {
   const CONTROL = 59;
   const SHIFT = 56;
 
+  it("does not split a later key pair after an auto-repeated chord", () => {
+    const events: Event[] = [
+      { kind: "key_down", time_ms: 0, key_code: CONTROL },
+      { kind: "key_down", time_ms: 1, key_code: 40 },
+      { kind: "key_down", time_ms: 2, key_code: 40 }, // auto-repeat, no release
+      { kind: "key_up", time_ms: 3, key_code: 40 },
+      { kind: "key_up", time_ms: 4, key_code: CONTROL },
+      { kind: "key_down", time_ms: 5, key_code: 40 }, // plain press
+      { kind: "key_up", time_ms: 6, key_code: 40 },
+    ];
+
+    for (const limit of [5, 6, 7]) {
+      const bounded = new Set(boundInteractions(events, limit));
+      expect(bounded.has(events[5])).toBe(bounded.has(events[6]));
+    }
+  });
+
   it("keeps the release of a key pressed during a Control hold", () => {
     const events: Event[] = [
       { kind: "down", time_ms: 0, button: 1, x: 1, y: 1 },

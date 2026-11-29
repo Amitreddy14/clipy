@@ -114,7 +114,12 @@ function thinEdges<T>(events: readonly T[], edges: number[], budget: number): nu
     } else if (e.kind === "key_down" && held > 0 && typeof code === "number" && !isModifierKeycode(code)) {
       kept.push(i);
       if (!openKeys.has(code)) openKeys.set(code, []);
-      openKeys.get(code)!.push(CHORD);
+      // Key repeat emits more key_down events while the original press is
+      // still held, but there is only one matching key_up. Keep one sentinel
+      // per outstanding press so a later key_up cannot consume a stale chord
+      // sentinel and become detached from its own down event.
+      const pending = openKeys.get(code)!;
+      if (pending.length === 0) pending.push(CHORD);
     } else if (e.kind === "key_down" || e.kind === "down") {
       const open = e.kind === "key_down" ? openKeys : openButtons;
       const id = e.kind === "key_down" ? code : e.button;
